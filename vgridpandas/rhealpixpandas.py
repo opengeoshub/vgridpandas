@@ -1,4 +1,4 @@
-from typing import Union, Optional, Iterator
+from typing import Union, Iterator
 from collections import deque
 from shapely.geometry import (
     Polygon,
@@ -18,17 +18,13 @@ from vgrid.conversion.dggs2geo.rhealpix2geo import rhealpix2geo as rhealpix_to_g
 from vgrid.conversion.dggscompact.rhealpixcompact import rhealpix_compact
 from vgrid.conversion.vector2dggs.vector2rhealpix import polyline2rhealpix
 from vgrid.utils.geometry import check_predicate
-from vgrid.utils.io import validate_rhealpix_resolution
+from vgrid.utils.io import get_rhealpix_dggs, validate_rhealpix_resolution
 from vgridpandas.utils.const import RHEALPIX_COL
-from vgrid.dggs.rhealpixdggs.dggs import RHEALPixDGGS
-from vgrid.dggs.rhealpixdggs.ellipsoids import WGS84_ELLIPSOID
 
 AnyDataFrame = Union[DataFrame, GeoDataFrame]
 MultiLineOrLine = Union[LineString, MultiLineString]
 
-rhealpix_dggs = RHEALPixDGGS(
-    ellipsoid=WGS84_ELLIPSOID, north_square=1, south_square=3, N_side=3
-)
+rhealpix_dggs = get_rhealpix_dggs()
 
 
 def poly2rhealpix(
@@ -36,7 +32,6 @@ def poly2rhealpix(
     resolution: int,
     predicate: str = None,
     compact: bool = False,
-    fix_antimeridian: Optional[str] = None,
 ) -> list:
     """Convert polygon or line geometries to rHEALPix grid cells."""
     resolution = validate_rhealpix_resolution(resolution)
@@ -59,9 +54,7 @@ def poly2rhealpix(
         seed_point = (bbox_center_lon, bbox_center_lat)
         seed_cell = rhealpix_dggs.cell_from_point(resolution, seed_point, plane=False)
         seed_cell_id = str(seed_cell)
-        seed_cell_polygon = rhealpix_to_geo(
-            seed_cell_id, fix_antimeridian=fix_antimeridian
-        )
+        seed_cell_polygon = rhealpix_to_geo(seed_cell_id)
 
         if seed_cell_polygon.contains(bbox_polygon):
             if check_predicate(seed_cell_polygon, poly, predicate):
@@ -77,9 +70,7 @@ def poly2rhealpix(
                 continue
             covered_cells.add(current_cell_id)
 
-            cell_polygon = rhealpix_to_geo(
-                current_cell_id, fix_antimeridian=fix_antimeridian
-            )
+            cell_polygon = rhealpix_to_geo(current_cell_id)
             if not cell_polygon.intersects(bbox_polygon):
                 continue
 
@@ -91,7 +82,7 @@ def poly2rhealpix(
 
         poly_ids = []
         for cell_id in covered_cells:
-            cell_polygon = rhealpix_to_geo(cell_id, fix_antimeridian=fix_antimeridian)
+            cell_polygon = rhealpix_to_geo(cell_id)
             if not check_predicate(cell_polygon, poly, predicate):
                 continue
             poly_ids.append(cell_id)
@@ -107,14 +98,12 @@ def poly2rhealpix(
 def linetrace(
     geometry: MultiLineOrLine,
     resolution: int,
-    fix_antimeridian: Optional[str] = None,
 ) -> Iterator[str]:
     """Trace a (Multi)LineString with rHEALPix cells (same walk as ``polyline2rhealpix``)."""
     rows = polyline2rhealpix(
         geometry,
         resolution,
         include_properties=False,
-        fix_antimeridian=fix_antimeridian,
     )
     for row in rows:
         yield row[RHEALPIX_COL]
@@ -125,17 +114,12 @@ def polyfill_row(
     resolution,
     predicate=None,
     compact=False,
-    fix_antimeridian: Optional[str] = None,
 ) -> list:
     """Return cell ids covering a single row geometry."""
     if isinstance(geometry, (Polygon, MultiPolygon)):
-        tokens = set(
-            poly2rhealpix(
-                geometry, resolution, predicate, compact, fix_antimeridian
-            )
-        )
+        tokens = set(poly2rhealpix(geometry, resolution, predicate, compact))
     elif isinstance(geometry, (LineString, MultiLineString)):
-        tokens = set(linetrace(geometry, resolution, fix_antimeridian))
+        tokens = set(linetrace(geometry, resolution))
     else:
         raise TypeError(f"Unknown type {type(geometry)}")
     return list(tokens)
@@ -194,9 +178,7 @@ class rHEALPixPandas:
             return df.set_index(rhealpix_col)
         return df
 
-    def rhealpix2geo(
-        self, rhealpix_col: str = None, fix_antimeridian: Optional[str] = None
-    ) -> GeoDataFrame:
+    def rhealpix2geo(self, rhealpix_col: str = None) -> GeoDataFrame:
         """Add geometry with RHEALPIX geometry to the DataFrame."""
         if rhealpix_col is not None:
             if rhealpix_col not in self._df.columns:
@@ -206,9 +188,7 @@ class rHEALPixPandas:
             if RHEALPIX_COL not in self._df.columns:
                 raise ValueError(f"Column '{RHEALPIX_COL}' not found in DataFrame")
             ids = self._df[RHEALPIX_COL]
-        return dggs_ids_to_geodataframe(
-            self._df, ids, rhealpix_to_geo, fix_antimeridian=fix_antimeridian
-        )
+        return dggs_ids_to_geodataframe(self._df, ids, rhealpix_to_geo)
 
     def polyfill(
         self,
@@ -216,7 +196,6 @@ class rHEALPixPandas:
         predicate: str = None,
         compact: bool = False,
         explode: bool = False,
-        fix_antimeridian: Optional[str] = None,
     ) -> AnyDataFrame:
         """
         Parameters
@@ -231,14 +210,10 @@ class rHEALPixPandas:
             If True, will explode the resulting list vertically.
             All other columns' values are copied.
             Default: False
-        fix_antimeridian : str, optional
-            Antimeridian fixing method: shift, shift_balanced, shift_west, shift_east, split, none
         """
 
         result = self._df.geometry.apply(
-            lambda geom: polyfill_row(
-                geom, resolution, predicate, compact, fix_antimeridian
-            )
+            lambda geom: polyfill_row(geom, resolution, predicate, compact)
         )
 
         if not explode:
@@ -252,18 +227,13 @@ class rHEALPixPandas:
         self,
         resolution: int,
         explode: bool = False,
-        fix_antimeridian: Optional[str] = None,
     ) -> AnyDataFrame:
         """rHEALPix cell representation of a (Multi)LineString traced along its vertices.
 
         Uses the same walk as ``vgrid.conversion.vector2dggs.vector2rhealpix.polyline2rhealpix``.
         """
         result = self._df.apply(
-            lambda row: list(
-                linetrace(
-                    row.geometry, resolution, fix_antimeridian=fix_antimeridian
-                )
-            ),
+            lambda row: list(linetrace(row.geometry, resolution)),
             axis=1,
         )
         if not explode:
@@ -279,7 +249,6 @@ class rHEALPixPandas:
         category_col: str = None,
         lat_col: str = "lat",
         lon_col: str = "lon",
-        fix_antimeridian: Optional[str] = None,
     ) -> GeoDataFrame:
         """
         Bin points into rhealpix cells and compute statistics.
@@ -287,6 +256,4 @@ class rHEALPixPandas:
         rhealpix_col = RHEALPIX_COL
         df = self.latlon2rhealpix(resolution, lat_col, lon_col)
         result = aggregate_bin(df, rhealpix_col, agg, numeric_col, category_col)
-        return result.rhealpix.rhealpix2geo(
-            rhealpix_col=rhealpix_col, fix_antimeridian=fix_antimeridian
-        )
+        return result.rhealpix.rhealpix2geo(rhealpix_col=rhealpix_col)
