@@ -66,7 +66,7 @@ class DGGRIDPandas:
 
         Parameters
         ----------
-        dggrid_instance : DGGRIDv7
+        dggrid_instance : DGGRIDv9
             DGGRID instance
         dggs_type : str
             dggrid type
@@ -125,7 +125,7 @@ class DGGRIDPandas:
 
         Parameters
         ----------
-        dggrid_instance : DGGRIDv7
+        dggrid_instance : DGGRIDv9
             DGGRID instance
         dggs_type : str
             DGGRID type
@@ -167,7 +167,6 @@ class DGGRIDPandas:
             self._df,
             self._df[dggrid_col],
             to_geo,
-            split_antimeridian=split_antimeridian,
         )
 
     def linetrace(
