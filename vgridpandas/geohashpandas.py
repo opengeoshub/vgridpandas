@@ -24,7 +24,7 @@ MultiLineOrLine = Union[LineString, MultiLineString]
 from typing import Union, Set
 from vgrid.utils.io import validate_geohash_resolution
 from vgrid.conversion.dggscompact.geohashcompact import geohash_compact
-from vgrid.generator.geohashgrid import expand_geohash_bbox
+from vgrid.generator.geohashgen import expand_geohash_bbox
 from vgrid.utils.constants import INITIAL_GEOHASHES
 from vgrid.utils.geometry import check_predicate
 
