@@ -27,7 +27,7 @@ if platform.system() == "Windows":
     from vgrid.dggs.eaggr.enums.shape_string_format import ShapeStringFormat
     from vgrid.dggs.eaggr.eaggr import Eaggr
     from vgrid.dggs.eaggr.enums.model import Model
-    from vgrid.generator.isea4tgrid import get_isea4t_children_cells_within_bbox
+    from vgrid.generator.isea4tgen import get_isea4t_children_cells_within_bbox
     from vgrid.utils.io import validate_isea4t_resolution
     from vgrid.utils.constants import ISEA4T_RES_ACCURACY_DICT
 
